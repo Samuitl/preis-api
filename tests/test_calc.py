@@ -215,3 +215,18 @@ def test_demand_without_sold_history(cfg):
     d2 = compute_demand([comp(100, price_drops=1) for _ in range(80)], cfg, w2, sold_history=False)
     assert d2.label == "niedrig"                                  # viel Angebot mit Preissenkungen bleibt niedrig
     assert any("noch keine Verkaufsdaten" in x for x in w)
+
+
+@pytest.mark.parametrize("title,ok", [
+    ("MAKITA DHR243Z AKKU-BOHRHAMMER", True),
+    ("Makita Bohrhammer DHR243", True),
+    ("Makita Akku Bohrhammer Dhr243z ( DX07 Absaugung)", True),
+    ("Makita DHR 243 Hammer", True),
+    ("18V Makita Akku-Bohrhammer LXT DHR243 18 V SDS-PLUS", True),
+    ("Schlagbohrhammer DHR243 18V", True),                   # ohne Marke, Modellnummer eindeutig
+    ("Griffstück für Makita DHR 243 Akkuschlagbohrmaschine", False),
+    ("Makita DHR264 Akku-Bohrhammer", False),                # anderes Modell
+    ("Makita Akku-Bohrhammer 18V", False),                   # Modellnummer fehlt
+])
+def test_similarity_makita(title, ok):
+    assert (similarity(build_query("Makita DHR243 Akku-Bohrhammer"), title) >= 0.7) is ok
