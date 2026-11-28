@@ -216,7 +216,31 @@ class WillhabenSource:
         return Comparable(source="willhaben", ref_id=str(r["id"]), title=r.get("title") or "",
                           price=float(r["price"]), url=r.get("url"), sold=not active, is_active=active,
                           date=str(ts(date).date()) if ts(date) else None, days_listed=days, query=query,
-                          seen_at=str(r.get("last_seen_at")) if r.get("last_seen_at") else None)
+                          seen_at=str(r.get("last_seen_at")) if r.get("last_seen_at") else None,
+                          marketplace_id=int(r["marketplace_id"]) if r.get("marketplace_id") is not None else None)
+
+    def has_sold_history(self, marketplace_ids: set[int]) -> Optional[bool]:
+        """Gibt es in diesen Marktplätzen überhaupt schon inaktiv gewordene Anzeigen? Wenn nicht, fehlen die
+        Verkaufsdaten noch (Zwei-Läufe-Regel des Scrapers), statt dass nichts verkauft wurde. Ergebnis 1 h im Speicher.
+        Nutzt den vorhandenen Index idx_ads_marketplace (marketplace_id, is_active)."""
+        ids = sorted(i for i in marketplace_ids if i is not None)
+        if not ids:
+            return None
+        cache = self.__dict__.setdefault("_history_cache", {})
+        hit = cache.get(tuple(ids))
+        if hit and hit[1] > datetime.now(timezone.utc):
+            return hit[0]
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=int(self.cfg["wh_inactive_max_days"]))).isoformat()
+        cond, params = self._in(ids)
+        try:
+            rows = self._rows(f"""SELECT 1 AS x FROM ads WHERE marketplace_id {cond} AND is_active = 0
+                                  AND inactive_since >= :cutoff LIMIT 1""", {**params, "cutoff": cutoff})
+        except Exception as e:
+            log.warning("Verkaufsdaten-Prüfung fehlgeschlagen: %s", e)
+            return None
+        result = bool(rows)
+        cache[tuple(ids)] = (result, datetime.now(timezone.utc) + timedelta(hours=1))
+        return result
 
     def _ids(self, comps: list[Comparable]) -> list[int]:
         return [int(c.ref_id) for c in comps]
