@@ -110,7 +110,7 @@ def test_demand_high_when_most_sold_fast(cfg):
         c.date = None
     d = compute_demand(comps, cfg)
     assert d.sell_through_90d == pytest.approx(0.8)
-    assert d.label == "hoch" and d.sold_90d == 8 and d.active_listings == 2
+    assert d.label == "hoch" and d.sold_90d == 8 and d.active_listings == 2 and d.basis == "sold"
 
 
 def test_demand_low_with_many_offers_and_price_drops(cfg):
@@ -208,6 +208,10 @@ def test_has_excluded_ignores_words_of_lot():
 
 def test_demand_without_sold_history(cfg):
     w = []
-    d = compute_demand([comp(100) for _ in range(20)], cfg, w, sold_history=False)
-    assert d.sell_through_90d is None and d.label is not None
+    d = compute_demand([comp(100) for _ in range(19)], cfg, w, sold_history=False)
+    assert d.sell_through_90d is None and d.basis == "supply_only"
+    assert d.label == "mittel" and 0.5 <= d.score < 0.65          # nicht "hoch", nur weil wenig Angebot da ist
+    w2 = []
+    d2 = compute_demand([comp(100, price_drops=1) for _ in range(80)], cfg, w2, sold_history=False)
+    assert d2.label == "niedrig"                                  # viel Angebot mit Preissenkungen bleibt niedrig
     assert any("noch keine Verkaufsdaten" in x for x in w)
