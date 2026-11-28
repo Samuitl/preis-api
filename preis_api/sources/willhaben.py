@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from ..models import CONDITIONS, Comparable, SearchFilters
 from ..store import connect_pg, jload, ts, utcnow
-from ..text import compact, content_tokens, is_model_token
+from ..text import compact, normalize, search_terms
 
 log = logging.getLogger("preis.willhaben")
 
@@ -125,6 +125,7 @@ class WillhabenSource:
         filters = filters or SearchFilters()
         limit = int(limit_per_query or self.cfg["max_candidates_per_query"])
         found: dict[str, Comparable] = {}
+        seen_offers: set[tuple[str, float]] = set()
         for q in queries:
             try:
                 rows = self._search_one(q, filters, limit)
@@ -135,8 +136,13 @@ class WillhabenSource:
                 continue
             for r in rows:
                 c = self._to_comparable(r, q)
-                if c and c.key not in found:
-                    found[c.key] = c
+                if not c or c.key in found:
+                    continue
+                dup = (normalize(c.title), round(c.price))
+                if dup in seen_offers:                  # gleiche Anzeige mehrfach eingestellt -> einmal zählen
+                    continue
+                seen_offers.add(dup)
+                found[c.key] = c
             if len(found) >= self.cfg["max_candidates_per_source"]:
                 break
         comps = list(found.values())[: int(self.cfg["max_candidates_per_source"])]
@@ -145,26 +151,26 @@ class WillhabenSource:
         return comps
 
     def _search_one(self, query: str, f: SearchFilters, limit: int) -> list[dict]:
-        toks = content_tokens(query)
-        if not toks:
+        """Eine Suche, getrennt nach "wahrscheinlich verkauft" (inaktiv) und aktiv, damit verkaufte Anzeigen
+        nicht von den vielen aktiven verdrängt werden. Höchstens die Hälfte des Limits für inaktive."""
+        models, words = search_terms(query)
+        if not models and not words:
             return []
-        models = [t for t in toks if is_model_token(t)]
         cutoff = (datetime.now(timezone.utc) - timedelta(days=int(self.cfg["wh_inactive_max_days"]))).isoformat()
         where: list[str] = []
-        params: dict[str, Any] = {"cutoff": cutoff, "limit": limit}
+        params: dict[str, Any] = {"cutoff": cutoff}
         if models:
             for i, m in enumerate(models):
                 where.append(f"lower(a.title) {'~' if self.pg else 'REGEXP'} :m{i}")
                 params[f"m{i}"] = model_regex(m)
         elif self.pg:
             where.append("to_tsvector('german', coalesce(a.title, '')) @@ websearch_to_tsquery('german', :q)")
-            params["q"] = " ".join(toks)
+            params["q"] = " ".join(words)
         else:
-            for i, t in enumerate(toks):
-                where.append(f"lower(a.title) LIKE :w{i}")
-                params[f"w{i}"] = f"%{t}%"
+            for i, t in enumerate(words):
+                where.append(f"(' ' || lower(a.title) || ' ') LIKE :w{i}")
+                params[f"w{i}"] = f"%{t}%" if not t.isdigit() else f"% {t} %"
         where.append("a.price > 0")
-        where.append("(a.is_active = 1 OR a.inactive_since >= :cutoff)")
         if f.marketplace_ids:
             if self.pg:
                 where.append("a.marketplace_id = ANY(:mps)")
@@ -179,10 +185,16 @@ class WillhabenSource:
         if f.price_max is not None:
             where.append("a.price <= :pmax")
             params["pmax"] = f.price_max
-        sql = f"""SELECT a.id, a.title, a.price, a.url, a.is_active, a.first_seen_at, a.last_seen_at,
-                         a.inactive_since, a.published_at, a.marketplace_id
-                  FROM ads a WHERE {' AND '.join(where)}
-                  ORDER BY a.last_seen_at DESC LIMIT :limit"""
+        base = f"""SELECT a.id, a.title, a.price, a.url, a.is_active, a.first_seen_at, a.last_seen_at,
+                          a.inactive_since, a.published_at, a.marketplace_id
+                   FROM ads a WHERE {' AND '.join(where)} AND """
+        sold = self._run(base + "a.is_active = 0 AND a.inactive_since >= :cutoff ORDER BY a.inactive_since DESC LIMIT :limit",
+                         {**params, "limit": max(1, limit // 2)}, query)
+        active = self._run(base + "a.is_active = 1 ORDER BY a.last_seen_at DESC LIMIT :limit",
+                           {**params, "limit": max(1, limit - len(sold))}, query)
+        return sold + active
+
+    def _run(self, sql: str, params: dict, query: str) -> list[dict]:
         try:
             return self._rows(sql, params)
         except Exception as e:
@@ -190,7 +202,7 @@ class WillhabenSource:
                 # sehr allgemeiner Begriff: ohne Sortierung erneut (Postgres kann dann früh aufhören)
                 log.info("willhaben-Suche '%s' zu langsam – erneut ohne Sortierung", query)
                 self._drop_conn()
-                return self._rows(sql.replace("ORDER BY a.last_seen_at DESC ", ""), params)
+                return self._rows(re.sub(r"ORDER BY \S+ DESC ", "", sql), params)
             raise
 
     def _to_comparable(self, r: dict, query: str) -> Optional[Comparable]:
