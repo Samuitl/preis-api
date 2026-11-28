@@ -1,0 +1,9 @@
+Aufgabe: Schreibe eine kurze Begründung (2–4 Sätze, Deutsch) zu dieser fertigen Preisbewertung.
+Ändere keine Zahlen und nenne keine Zahlen, die nicht unten stehen. Keine Kaufempfehlung.
+
+<daten>
+{facts}
+</daten>
+
+Liefere reasoning (2–4 Sätze) und warnings (0–4 kurze Hinweise auf Unsicherheiten, z. B. "Los wirkt wie Konvolut",
+"Variante unklar", "Angebotspreise überwiegen").

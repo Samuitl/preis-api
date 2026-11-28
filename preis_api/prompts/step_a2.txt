@@ -1,0 +1,14 @@
+Aufgabe: Für dieses Produkt wurden zu wenige passende Vergleichsangebote gefunden. Schlage neue Suchbegriffe vor.
+
+<daten>
+Produkt: {product}
+Bisherige Suchbegriffe mit Trefferzahl (gesamt / passend):
+{queries}
+Häufigste Ausschlussgründe: {reasons}
+</daten>
+
+Liefere 2–4 NEUE Suchbegriffe (nicht die bisherigen), bevorzugt in dieser Reihenfolge:
+1. kind="broader": breiter, ohne Variante/Zusatz (z. B. "DHR243" statt "DHR243 inkl. 2 Akkus")
+2. kind="spelling": andere Schreibweise (mit/ohne Leerzeichen oder Bindestrich, Herstellernummer, EAN)
+3. kind="language": andere Bezeichnung oder Sprache (deutsch/englisch, "Bohrhammer"/"Kombihammer")
+4. kind="family" oder kind="successor": Modellfamilie bzw. Nachfolger/Vorgänger – nur wenn sonst nichts hilft.

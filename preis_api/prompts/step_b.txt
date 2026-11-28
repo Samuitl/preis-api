@@ -1,0 +1,14 @@
+Aufgabe: Prüfe, welche Angebote dasselbe Produkt wie das Los sind.
+
+<daten>
+Los: {product}
+Angebote (id | Titel | Preis € | Zustand | Art):
+{candidates}
+</daten>
+
+Für JEDES Angebot (gleiche id übernehmen):
+- relevance 0–1: 1 = gleiches Produkt, gleiche Variante, gleicher Umfang; 0,7 = gleiches Modell, kleiner Unterschied
+  im Umfang (z. B. ohne Akku); 0,3 = ähnliches Produkt/anderes Modell; 0 = etwas anderes (Zubehör, Ersatzteil, Gesuch).
+- condition: Zustand des Angebots, soweit aus dem Titel erkennbar, sonst "unbekannt".
+- exclude_reason: kurzer Grund, wenn relevance < 0,6 (z. B. "anderes Modell", "nur Zubehör", "Gesuch",
+  "anderer Umfang", "Mehrfachpaket"), sonst null.

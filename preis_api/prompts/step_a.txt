@@ -1,0 +1,22 @@
+Aufgabe: Bestimme das Produkt dieses Auktionsloses.
+
+<daten>
+Titel: {title}
+Kategorie: {category}
+Menge laut Aurena: {quantity}
+Zustandsangabe: {condition_text}
+Beschreibung: {description}
+</daten>
+
+Liefere:
+- brand, model, variant (z. B. "inkl. 2 Akkus", "256 GB", "Body ohne Objektiv"), ean (nur wenn im Text), quantity (Stückzahl gleicher Artikel).
+- is_bundle: true, wenn das Los aus VERSCHIEDENEN Artikeln besteht, die man getrennt verkaufen würde
+  (z. B. Kamera + 2 Objektive). Zubehör, das normal zum Produkt gehört (Ladegerät, Akku, Koffer), ist kein Bündel.
+  Bei is_bundle=true: components mit den wertbestimmenden Bestandteilen (höchstens {max_components}), je mit name, brand, model,
+  quantity und 1–3 search_queries. Kleinteile ohne nennenswerten Wert weglassen.
+- condition: Zustand des Loses.
+- search_queries: 2–4 Suchbegriffe für Kleinanzeigen, vom genauesten zum allgemeineren
+  (z. B. "Makita DHR243", "DHR243 Bohrhammer", "Makita Akku Bohrhammer 18V"). Kurz, ohne Füllwörter, ohne Zustand.
+- exclude_words: Wörter, an denen man unpassende Anzeigen erkennt (z. B. "Hülle", "Ersatzteil", "defekt", "nur Akku",
+  "Suche"). Wörter, die auf das Los selbst zutreffen, NICHT ausschließen.
+- identification_confidence: 0–1, wie sicher Marke, Modell und Variante feststehen.
