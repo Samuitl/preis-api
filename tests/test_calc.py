@@ -147,7 +147,30 @@ def test_confidence_penalises_spread_age_asking(cfg):
 # ---- Text ----------------------------------------------------------------- #
 def test_build_query_removes_noise():
     q = build_query("Los 17: Makita DHR243 Akku-Bohrhammer inkl. 2 Akkus, gebraucht")
-    assert q.startswith("dhr243") and "los" not in q.split() and "gebraucht" not in q
+    assert "dhr243" in q.split() and "makita" in q.split()
+    assert not {"los", "17", "2", "gebraucht", "inkl"} & set(q.split())
+    assert build_query("Apple iPhone 13 128 GB") == "apple iphone 13 128gb"
+
+
+def test_units_are_not_model_numbers():
+    from preis_api.text import is_model_token, search_terms
+    assert not is_model_token("128gb") and not is_model_token("18v") and not is_model_token("5g")
+    assert is_model_token("dhr243") and is_model_token("ps5") and is_model_token("s23")
+    assert search_terms("apple iphone 13 128gb") == ([], ["apple", "iphone", "13"])
+
+
+@pytest.mark.parametrize("title,ok", [
+    ("Apple iPhone 13 - 128 GB - Mitternacht", True),
+    ("iPhone 13 128GB Rot, sehr guter Zustand", True),
+    ("Apple iPhone 13 Pro 128GB grün", False),       # andere Variante
+    ("iPhone 13 Mini 128 GB", False),
+    ("Apple iPhone 14 128GB", False),                # andere Zahl
+    ("iPhone 13 64GB", False),                       # anderer Speicher
+    ("Samsung Galaxy S26 FE 128GB", False),
+    ("SanDisk 128GB microSDXC Karte", False),
+])
+def test_similarity_iphone(title, ok):
+    assert (similarity("apple iphone 13 128gb", title) >= 0.7) is ok
 
 
 def test_similarity_requires_model_number():
