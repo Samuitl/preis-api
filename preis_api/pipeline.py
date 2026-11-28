@@ -79,7 +79,7 @@ class Pipeline:
                 c.exclude_reason = f"Ausschlusswort '{bad}'"
         min_rel = float(cfg["min_relevance_quick"])
         outcome = compute_price(comps, cfg, target, item.category_path, min_rel, qty)
-        demand = compute_demand(comps, cfg, warnings, min_rel)
+        demand = compute_demand(comps, cfg, warnings, min_rel, self._sold_history(comps, min_rel))
         conf = compute_confidence(cfg, 0.6, outcome.n_relevant, outcome.sold_share, outcome.spread,
                                   self._age_hours(outcome.used), outcome.broader_share, quick=True)
         models = [t for t in content_tokens(item.title) if is_model_token(t)]
@@ -128,7 +128,7 @@ class Pipeline:
                     warnings.append(w)
 
         all_comps = [c for e in evals for c in e.comps]
-        demand = compute_demand(all_comps, cfg, warnings)
+        demand = compute_demand(all_comps, cfg, warnings, None, self._sold_history(all_comps, cfg["min_relevance"]))
         age = self._age_hours([c for e in evals for c in e.outcome.used])
         for e in evals:
             o = e.outcome
@@ -333,6 +333,15 @@ class Pipeline:
                 f"Nachfrage {demand.label or 'unbekannt'}.")
 
     # ---- Hilfen --------------------------------------------------------- #
+    def _sold_history(self, comps: list[Comparable], min_rel: float) -> Optional[bool]:
+        src = self.sources.get("willhaben")
+        check = getattr(src, "has_sold_history", None)
+        if not check:
+            return None
+        mps = {c.marketplace_id for c in comps if c.source == "willhaben" and c.relevance >= min_rel
+               and c.marketplace_id is not None}
+        return check(mps)
+
     def _retry_allowed(self, req: EvaluationRequest) -> bool:
         if not self.cfg["retry_enabled"]:
             return False

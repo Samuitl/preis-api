@@ -17,7 +17,9 @@ from .pricing import quantile
 
 
 def compute_demand(comps: list[Comparable], cfg: dict, warnings: Optional[list[str]] = None,
-                   min_relevance: Optional[float] = None) -> Demand:
+                   min_relevance: Optional[float] = None, sold_history: Optional[bool] = None) -> Demand:
+    """sold_history=False: Die Quelle hat für diese Kategorien noch gar keine Verkaufsdaten. Dann werden
+    Abverkaufsquote und Verweildauer nicht berechnet (0 verkauft hieße sonst fälschlich "keine Nachfrage")."""
     warnings = warnings if warnings is not None else []
     min_rel = cfg["min_relevance"] if min_relevance is None else min_relevance
     # relevante Vergleiche – unabhängig davon, ob sie als Ausreißer aus der Preisrechnung fielen
@@ -37,7 +39,10 @@ def compute_demand(comps: list[Comparable], cfg: dict, warnings: Optional[list[s
     parts: dict[str, float] = {}
 
     sell_through = None
-    if sold or active:
+    if sold_history is False and not sold:
+        warnings.append("willhaben: für diese Kategorie noch keine Verkaufsdaten (Full-Läufe noch nicht abgeschlossen) – "
+                        "Nachfrage nur aus dem Angebot geschätzt")
+    elif sold or active:
         sell_through = len(sold) / (len(sold) + len(active))
         parts["sell_through"] = sell_through
 

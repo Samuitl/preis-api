@@ -173,6 +173,7 @@ class Comparable:
     query: Optional[str] = None
     round: int = 1
     seen_at: Optional[str] = None    # wann die Quelle das Angebot zuletzt gesehen hat (Datenalter)
+    marketplace_id: Optional[int] = None
     # nach der Prüfung
     relevance: float = 0.0
     exclude_reason: Optional[str] = None

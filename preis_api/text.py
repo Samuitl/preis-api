@@ -38,6 +38,13 @@ VARIANT_WORDS = {"pro", "max", "mini", "plus", "ultra", "lite", "fe", "se", "air
                  "edge", "note", "compact", "solo"}
 
 
+_VARIANT_RE = re.compile(r"(?<![a-zäöüß])(" + "|".join(sorted(VARIANT_WORDS, key=len, reverse=True)) + r")(?![a-zäöüß])")
+_FOR_RE = re.compile(r"(?<![a-zäöüß])(für|fuer|for|passend|kompatibel|geeignet)(?![a-zäöüß])")
+# vor einem Zubehörwort: dann ist es Beigabe zum Gerät ("mit Hülle", "inkl. Ladekabel"), kein reines Zubehör
+_WITH_WORDS = {"mit", "inkl", "inklusive", "incl", "samt", "plus", "und", "neue", "neuer", "neuem", "neues",
+               "gratis", "zusätzlich", "zusätzliche", "dazu", "+", "&"}
+
+
 def normalize(text: Optional[str]) -> str:
     text = unicodedata.normalize("NFKC", text or "").lower()
     text = _JOIN_UNIT.sub(r"\1\2", text)                 # "128 GB" -> "128gb", "18 V" -> "18v"
@@ -160,7 +167,7 @@ def similarity(query: str, title: str) -> float:
             continue
         if is_number_token(tok):
             total += 2.0
-            if tok in t_tokens:
+            if re.search(rf"(?<![0-9.,]){tok}(?![0-9]|[.,][0-9])", tt):
                 score += 2.0
             else:
                 cap = min(cap, 0.3)
@@ -171,18 +178,30 @@ def similarity(query: str, title: str) -> float:
         elif len(tok) >= 5 and any(x.startswith(tok[:5]) for x in t_tokens):
             score += 0.7                                  # Stammform: "bohrhammer" ~ "bohrhammers"
     q_var = {t for t in q if t in VARIANT_WORDS}
-    t_var = {t for t in t_tokens if t in VARIANT_WORDS}
+    t_var = set(_VARIANT_RE.findall(tt))
     factor = 0.6 ** len(q_var ^ t_var)
+    # Zubehör "für iPhone 13": steht vor der Produktkennung ein "für/passend/kompatibel", ist es kein Gerät
+    key = next((t for t in q if is_model_token(t) or is_number_token(t)), None) or next(
+        (t for t in q if not unit_of(t)), None)
+    if key:
+        m = re.search(rf"(?<![0-9a-zäöüß]){re.escape(key)}", tt) or re.search(re.escape(compact(key)), t_compact)
+        if m and _FOR_RE.search(tt[: m.start()]):
+            cap = min(cap, 0.3)
     return round(min(cap, score / total * factor), 3)
 
 
 def has_excluded(title: str, exclude_words: Iterable[str], lot_text: str = "") -> Optional[str]:
-    """Erstes Ausschlusswort im Titel, das nicht auch im Lostext vorkommt."""
+    """Erstes Ausschlusswort im Titel, das nicht auch im Lostext vorkommt. Steht direkt davor "mit", "inkl.",
+    "neue" o. ä. (bis zu 3 Wörter vorher), ist es eine Beigabe ("iPhone 13 mit Hülle") und zählt nicht."""
     t, lot = normalize(title), normalize(lot_text)
     for w in exclude_words or []:
         w = normalize(w)
-        if w and re.search(r"(?<![0-9a-zäöüß])" + re.escape(w) + r"(?![0-9a-zäöüß])", t) and w not in lot:
-            return w
+        if not w or w in lot:
+            continue
+        for m in re.finditer(r"(?<![0-9a-zäöüß])" + re.escape(w) + r"(?![0-9a-zäöüß])", t):
+            before = re.findall(r"[0-9a-zäöüß]+|[+&]", t[: m.start()])[-3:]
+            if not any(b in _WITH_WORDS for b in before):
+                return w
     return None
 
 
