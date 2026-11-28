@@ -8,7 +8,7 @@ RUN pip install -r requirements.txt
 
 COPY preis_api ./preis_api
 COPY tests ./tests
-COPY preis.py healthcheck.py ./
+COPY preis.py healthcheck.py pytest.ini ./
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin preis
 USER 10001
