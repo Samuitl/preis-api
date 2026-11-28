@@ -1,0 +1,84 @@
+# Preis-API des Aurena-Bots: api (HTTP) + worker (Warteschlange, LLM, Callbacks)
+#
+# Datenbank: Variante 1 – Datenbank "preis" im vorhandenen willhaben-Postgres (Container "db").
+# Einrichtung:  bash make-secrets.sh && bash setup-db.sh && docker network create --internal aurena
+#               docker compose up -d --build
+#
+# Netze
+#   willhaben_backend  internes Netz des willhaben-Stacks (Datenbank "db"), extern eingebunden
+#   aurena             internes Netz zwischen Kopf und Preis-API (einmal anlegen, siehe oben);
+#                      der Kopf hängt sich ebenfalls daran und erreicht die API unter http://preis-api:8000
+#   internet           nur der worker: erreicht den LLM-Server über das Routing des Hosts (WireGuard wg0)
+name: preis
+
+x-app: &app
+  build: .
+  image: preis-api:latest
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  stop_grace_period: 60s
+  secrets: [db_preis_password, db_api_password, api_token, callback_secret]
+  volumes:
+    - ./config.json:/app/config.json:ro      # Änderungen: docker compose restart api worker
+
+x-env: &env
+  TZ: Europe/Vienna
+  PREIS_DB_BACKEND: postgres
+  PREIS_DB_HOST: db
+  PREIS_DB_NAME: preis
+  PREIS_DB_USER: preis_app
+  PREIS_DB_PASSWORD_FILE: /run/secrets/db_preis_password
+  PREIS_WH_DB_BACKEND: postgres
+  PREIS_WH_DB_HOST: db
+  PREIS_WH_DB_NAME: willhaben
+  PREIS_WH_DB_USER: willhaben_api
+  PREIS_WH_DB_PASSWORD_FILE: /run/secrets/db_api_password
+  PREIS_API_TOKEN_FILE: /run/secrets/api_token
+  PREIS_CALLBACK_SECRET_FILE: /run/secrets/callback_secret
+
+services:
+  api:
+    <<: *app
+    container_name: preis-api
+    command: ["python", "preis.py", "api"]
+    environment:
+      <<: *env
+    networks: [willhaben_backend, aurena]
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py", "api"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    <<: *app
+    command: ["python", "preis.py", "worker"]
+    environment:
+      <<: *env
+      PREIS_HEARTBEAT_FILE: /tmp/alive
+    networks: [willhaben_backend, aurena, internet]
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py", "worker"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  willhaben_backend:
+    external: true
+  aurena:
+    external: true
+  internet: {}
+
+secrets:
+  db_preis_password:
+    file: ./secrets/db_preis_password.txt
+  db_api_password:
+    file: ${WILLHABEN_DIR:-../willhaben}/secrets/db_api_password.txt
+  api_token:
+    file: ./secrets/api_token.txt
+  callback_secret:
+    file: ./secrets/callback_secret.txt
