@@ -114,6 +114,11 @@ def test_full_with_fake_llm(cfg):
     steps.calls.clear()
     p.run(EvaluationRequest.model_validate(make_request()))
     assert "A" not in steps.calls
+    # anderes Modell -> neue Erkennung, nicht der Cache des alten Modells
+    other = FakeSteps(cfg)
+    other.model_name = "echtes-modell"
+    Pipeline(cfg, st, p.sources, other).run(EvaluationRequest.model_validate(make_request()))
+    assert other.calls[0] == "A"
 
 
 class NarrowSteps(FakeSteps):
