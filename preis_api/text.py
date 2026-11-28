@@ -39,6 +39,8 @@ VARIANT_WORDS = {"pro", "max", "mini", "plus", "ultra", "lite", "fe", "se", "air
 
 
 _VARIANT_RE = re.compile(r"(?<![a-zäöüß])(" + "|".join(sorted(VARIANT_WORDS, key=len, reverse=True)) + r")(?![a-zäöüß])")
+# Fachbegriffe, deren zweiter Teil kein Variantenwort ist (SDS-Plus-Aufnahme, Wi-Fi Plus …)
+_NOT_VARIANT_RE = re.compile(r"(?<![a-zäöüß])(sds[- ]?(plus|max|top)|wi[- ]?fi[- ]?plus|disney[- ]?plus|usb[- ]?c?[- ]?pro)(?![a-zäöüß])")
 _FOR_RE = re.compile(r"(?<![a-zäöüß])(für|fuer|for|passend|kompatibel|geeignet)(?![a-zäöüß])")
 # vor einem Zubehörwort: dann ist es Beigabe zum Gerät ("mit Hülle", "inkl. Ladekabel"), kein reines Zubehör
 _WITH_WORDS = {"mit", "inkl", "inklusive", "incl", "samt", "plus", "und", "neue", "neuer", "neuem", "neues",
@@ -52,7 +54,15 @@ def normalize(text: Optional[str]) -> str:
 
 
 def tokens(text: Optional[str]) -> list[str]:
-    return _TOKEN.findall(normalize(text))
+    """Wörter; Bindestrich-Wörter ohne Ziffern werden geteilt ("akku-bohrhammer" -> "akku", "bohrhammer"),
+    Modellnummern bleiben zusammen ("dhr-243", "rx-100")."""
+    out = []
+    for t in _TOKEN.findall(normalize(text)):
+        if "-" in t and not any(c.isdigit() for c in t):
+            out += [p for p in t.split("-") if p]
+        else:
+            out.append(t)
+    return out
 
 
 def unit_of(tok: str) -> Optional[tuple[str, str]]:
@@ -177,8 +187,12 @@ def similarity(query: str, title: str) -> float:
             score += 1.0
         elif len(tok) >= 5 and any(x.startswith(tok[:5]) for x in t_tokens):
             score += 0.7                                  # Stammform: "bohrhammer" ~ "bohrhammers"
+    # Eindeutige Modellnummer gefunden: fehlende allgemeine Wörter (Marke, "Akku", "Bohrhammer") zählen kaum noch
+    models = [t for t in q if is_model_token(t)]
+    if models and cap == 1.0 and all(m in t_tokens or compact(m) in t_compact for m in models):
+        score = max(score, 0.85 * total)
     q_var = {t for t in q if t in VARIANT_WORDS}
-    t_var = set(_VARIANT_RE.findall(tt))
+    t_var = set(_VARIANT_RE.findall(_NOT_VARIANT_RE.sub(" ", tt)))
     factor = 0.6 ** len(q_var ^ t_var)
     # Zubehör "für iPhone 13": steht vor der Produktkennung ein "für/passend/kompatibel", ist es kein Gerät
     key = next((t for t in q if is_model_token(t) or is_number_token(t)), None) or next(
