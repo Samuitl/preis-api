@@ -168,7 +168,8 @@ class Pipeline:
     # ---- Schritt A ------------------------------------------------------ #
     def _identify(self, req: EvaluationRequest, evaluation_id: Optional[str], warnings: list[str]) -> StepA:
         item = req.item
-        key = identity_key(item.title, item.category_path, item.description) + ":" + PROMPT_VERSION
+        # Schlüssel enthält Prompt-Version und Modell: nach einem Modellwechsel (z. B. fake -> echt) wird neu erkannt
+        key = f"{identity_key(item.title, item.category_path, item.description)}:{PROMPT_VERSION}:{self.steps.model_name}"
         cached = self.store.get_identity(key)
         if cached:
             try:

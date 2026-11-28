@@ -38,12 +38,13 @@ class Worker:
         self.pipeline = Pipeline(cfg, self.store, self.sources, self.steps)
         self.session = session or requests.Session()
         self.llm_ok = False
-        self._llm_checked = 0.0
+        self._llm_checked: Optional[float] = None    # None = noch nie geprüft
         self._llm_failures = 0
 
     # ---- LLM-Zustand ------------------------------------------------------- #
     def check_llm(self, force: bool = False) -> bool:
-        if not force and time.monotonic() - self._llm_checked < float(self.cfg["llm_health_interval_s"]):
+        if (not force and self._llm_checked is not None
+                and time.monotonic() - self._llm_checked < float(self.cfg["llm_health_interval_s"])):
             return self.llm_ok
         self._llm_checked = time.monotonic()
         ok, info = self.steps.healthy()
