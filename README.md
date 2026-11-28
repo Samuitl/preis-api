@@ -70,16 +70,44 @@ Bis dahin nimmt die API den Zustand aus dem Titel der Anzeige (LLM bzw. Regeln).
 ## LLM anschließen
 
 `config.json`: `"llm_api": "ollama"`, `"llm_base_url": "http://10.8.0.2:11434"` (ohne `/v1`), `"llm_model": "<name>"`;
-für andere OpenAI-kompatible Server `"llm_api": "openai"` und die Adresse **mit** `/v1`.
+für andere OpenAI-kompatible Server (llama.cpp, vLLM, LM Studio …) `"llm_api": "openai"` und die Adresse **mit** `/v1`.
 Danach `docker compose restart api worker` und `docker compose exec worker python preis.py llm-test`.
 Auf CPU rechnen: ein 7–8B-Modell braucht je Aufruf etwa 20–90 s; eine `full`-Bewertung hat 3–6 Aufrufe.
 Bei 20–80 Bewertungen am Tag reicht das, wenn der Kopf `quick` als Vorfilter nutzt. `llm_timeout_s` steht deshalb auf 300.
+
+### Hinter einem Reverse-Proxy mit Anmeldung (z. B. Pangolin) – optional
+
+Die Anmeldung läuft nur über Header. Ohne Einträge werden keine Header gesendet, dann funktioniert jeder Server, der direkt
+erreichbar ist (WireGuard, LAN, anderer Anbieter).
+
+1. `config.json`: `"llm_base_url": "https://llm.deine-domain.at"` (Ollama) bzw. `"https://…/v1"` (OpenAI-kompatibel).
+2. Header in `secrets/llm_headers.txt` eintragen, eine Zeile je Header (`Name: Wert`). Die Datei ist ein Docker-Secret,
+   die Werte erscheinen nie im Log; `llm-test` zeigt nur die Namen. Je nach Pangolin-Einstellung der Ressource:
+   - **Header-Authentifizierung** (Benutzer/Passwort):
+     ```
+     Authorization: Basic <Ausgabe von: printf 'BENUTZER:PASSWORT' | base64>
+     ```
+   - **Zugriffstoken** aus einem geteilten Link (Pangolin zeigt unter „Access Token Usage“ die Header-Namen und Werte):
+     ```
+     P-Access-Token-Id: <id>
+     P-Access-Token: <token>
+     ```
+   - Jeder andere Proxy oder Server: beliebige Header, z. B. `Authorization: Bearer <key>` oder `X-API-Key: <key>`.
+3. `docker compose up -d` (Secrets werden beim Neuerstellen eingelesen; `restart` allein reicht dafür nicht), dann `preis.py llm-test`.
+
+Verhalten bei falscher Anmeldung: Leitet der Proxy auf seine Login-Seite um, antwortet er mit 401/403 oder mit einer
+HTML-Seite, meldet `llm-test` „Anmeldung … abgelehnt: Header/Token prüfen“, `/health` zeigt `llm: down`, und
+`full`-Aufträge warten in der Warteschlange (kein Fehlschlag). Weiterleitungen werden nie verfolgt.
+Weitere Schalter: `llm_extra_headers` (feste Header in der config.json, Werte mit `"file:/pfad"` aus einer Datei),
+`llm_verify_tls` (`false` nur zum Testen, oder Pfad zu einer eigenen CA-Datei).
+Hinweis: Auf CPU kann eine Antwort mehrere Minuten dauern. Bricht der Proxy lange Anfragen mit HTTP 504 ab, im Proxy
+(Traefik) das Zeitlimit für diese Ressource erhöhen.
 
 ## Fehlersuche
 
 | Beobachtung | Prüfen |
 |---|---|
-| `/health` zeigt `llm: down` | `preis.py llm-test`; WireGuard `wg show`; full-Aufträge warten in der Warteschlange, quick läuft weiter |
+| `/health` zeigt `llm: down` | `preis.py llm-test`; WireGuard `wg show`; bei Pangolin: `secrets/llm_headers.txt` und `docker compose up -d`; full-Aufträge warten, quick läuft weiter |
 | `willhaben: down` | Stack willhaben läuft? Netz `willhaben_backend` vorhanden (`docker network ls`)? |
 | Suche langsam / `statement timeout` im Log | Indizes vorhanden und gültig? `\d ads` im willhaben-Postgres |
 | Kopf bekommt keinen Callback | `preis.py explain <id>` → Zeile „Callback“; Kopf im Netz `aurena`? gleiches `callback_secret`? |

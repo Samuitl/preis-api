@@ -18,7 +18,7 @@ x-app: &app
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]
   stop_grace_period: 60s
-  secrets: [db_preis_password, db_api_password, api_token, callback_secret]
+  secrets: [db_preis_password, db_api_password, api_token, callback_secret, llm_headers]
   volumes:
     - ./config.json:/app/config.json:ro      # Änderungen: docker compose restart api worker
 
@@ -36,6 +36,7 @@ x-env: &env
   PREIS_WH_DB_PASSWORD_FILE: /run/secrets/db_api_password
   PREIS_API_TOKEN_FILE: /run/secrets/api_token
   PREIS_CALLBACK_SECRET_FILE: /run/secrets/callback_secret
+  PREIS_LLM_HEADERS_FILE: /run/secrets/llm_headers        # leer = keine Anmeldung am Proxy
 
 services:
   api:
@@ -82,3 +83,5 @@ secrets:
     file: ./secrets/api_token.txt
   callback_secret:
     file: ./secrets/callback_secret.txt
+  llm_headers:
+    file: ./secrets/llm_headers.txt         # optional: Zeilen "Name: Wert" für den Reverse-Proxy, sonst leer

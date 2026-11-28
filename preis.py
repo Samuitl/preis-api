@@ -147,6 +147,8 @@ def cmd_status(cfg: dict) -> int:
 
 def cmd_llm_test(cfg: dict) -> int:
     steps = make_steps(cfg)
+    names = getattr(getattr(steps, "client", None), "header_names", [])
+    print(f"Zusätzliche Header: {', '.join(names) if names else 'keine'} (Werte werden nie angezeigt)")
     ok, info = steps.healthy()
     print(f"LLM ({cfg['llm_api']}, {cfg['llm_base_url']}, Modell {cfg['llm_model']}): {'OK' if ok else 'NICHT OK'} – {info}")
     if not ok:

@@ -3,6 +3,7 @@
 #   secrets/db_preis_password.txt   Passwort der Rolle preis_app (Datenbank preis)
 #   secrets/api_token.txt           Bearer-Token: denselben Wert im Kopf als Secret hinterlegen
 #   secrets/callback_secret.txt     HMAC-Secret für X-Signature: denselben Wert im Kopf hinterlegen
+#   secrets/llm_headers.txt         optional: Header für einen Reverse-Proxy vor dem LLM (Pangolin), sonst leer
 # Das Passwort der Rolle willhaben_api wird direkt aus dem willhaben-Projekt gelesen (WILLHABEN_DIR).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -17,6 +18,11 @@ for name in db_preis_password api_token callback_secret; do
     echo "angelegt:  $f"
   fi
 done
+# optionale Header für einen Reverse-Proxy vor dem LLM (z. B. Pangolin); leer = keine Header
+if [ ! -e secrets/llm_headers.txt ]; then
+  printf '# Eine Zeile je Header: Name: Wert   (leer lassen, wenn der LLM-Server direkt erreichbar ist)\n' > secrets/llm_headers.txt
+  echo "angelegt:  secrets/llm_headers.txt (leer, optional)"
+fi
 WILLHABEN_DIR="${WILLHABEN_DIR:-../willhaben}"
 [ -s "$WILLHABEN_DIR/secrets/db_api_password.txt" ] \
   && echo "gefunden:  $WILLHABEN_DIR/secrets/db_api_password.txt (Rolle willhaben_api)" \
