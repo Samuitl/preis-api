@@ -70,7 +70,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "llm_sources": ["willhaben"],      # Quellen, deren Daten an das LLM gehen dürfen (eBay erst nach Lizenzprüfung)
     # --- Bewertung ---
     "min_relevance": 0.6,
-    "min_relevance_quick": 0.5,
+    "min_relevance_quick": 0.7,
     "min_comparables": 5,
     "retry_enabled": True,
     "retry_min_relevant": 5,

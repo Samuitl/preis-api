@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from .config import llm_headers
 from .models import CONDITIONS, Comparable, Condition
 from .text import build_query, condition_from_text, content_tokens, is_model_token, query_variants, similarity, \
-    ACCESSORY_WORDS
+    unit_of, ACCESSORY_WORDS
 
 log = logging.getLogger("preis.llm")
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
@@ -378,8 +378,10 @@ class FakeSteps:
         # einfache Bündel-Erkennung: "A + B" bzw. "A und B" mit Modellnummern auf beiden Seiten
         components = []
         parts = [p.strip() for p in re.split(r"\s\+\s|\s&\s", title) if p.strip()]
-        if len(parts) >= 2 and all(any(is_model_token(t) for t in content_tokens(p)) for p in parts):
-            components = [ComponentA(name=p, model=next(t for t in content_tokens(p) if is_model_token(t)),
+        def specific(p: str) -> bool:                    # Teil mit Modellnummer, Zahl oder Maßangabe
+            return any(is_model_token(t) or unit_of(t) or t[:1].isdigit() for t in content_tokens(p))
+        if len(parts) >= 2 and all(specific(p) for p in parts):
+            components = [ComponentA(name=p, model=next((t.upper() for t in content_tokens(p) if is_model_token(t)), None),
                                      search_queries=[build_query(p)]) for p in parts[: int(self.cfg["max_bundle_components"])]]
         return StepA(brand=toks[0].capitalize() if toks and not is_model_token(toks[0]) else None,
                      model=models[0].upper() if models else None, variant=None,
