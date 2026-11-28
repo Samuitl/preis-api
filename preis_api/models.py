@@ -108,6 +108,7 @@ class Demand(BaseModel):
     median_days_to_sell: Optional[float] = None
     active_listings: int = 0
     sold_90d: int = 0
+    basis: Literal["sold", "supply_only", "none"] = "none"   # sold = mit Verkaufsdaten; supply_only = nur Angebot
 
 
 class ComparableOut(BaseModel):

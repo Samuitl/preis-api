@@ -89,7 +89,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "demand_weights": {"sell_through": 0.5, "days_to_sell": 0.3, "supply_pressure": 0.2},
     "demand_thresholds": {"hoch": 0.6, "mittel": 0.35},
     "demand_days_bad": 60,             # ab so vielen Tagen Verweildauer ist der Teilwert 0
-    "demand_supply_high": 50,          # ab so vielen aktiven Angeboten ist der Angebotsdruck maximal
+    "demand_supply_high": 50,
+    "demand_supply_only_damping": 0.4, # ohne Verkaufsdaten: Score = 0,5 + 0,4 × (Score − 0,5), Label höchstens "mittel"          # ab so vielen aktiven Angeboten ist der Angebotsdruck maximal
     "confidence": {"n_scale": 6.0, "sold_bonus": 0.4, "spread_ok": 1.3, "spread_bad": 2.5,
                    "age_ok_h": 24, "age_bad_h": 336, "broader_penalty": 0.3},
     "comparables_in_result": 10,

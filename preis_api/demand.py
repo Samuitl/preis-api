@@ -66,11 +66,21 @@ def compute_demand(comps: list[Comparable], cfg: dict, warnings: Optional[list[s
         warnings.append("Nachfrage nur teilweise berechnet (fehlt: " + ", ".join(missing) + ")")
     score = sum(parts[k] * float(weights.get(k, 0)) for k in parts) / total_w
     th = cfg["demand_thresholds"]
-    label = "hoch" if score >= th["hoch"] else ("mittel" if score >= th["mittel"] else "niedrig")
+    basis = "sold" if ("sell_through" in parts or "days_to_sell" in parts) else "supply_only"
+    if basis == "supply_only":
+        # Nur das Angebot ist bekannt: wenig Konkurrenz heißt nicht, dass jemand kauft. Wert zur Mitte hin
+        # dämpfen und höchstens "mittel" melden; viel Angebot mit Preissenkungen darf weiter "niedrig" ergeben.
+        score = 0.5 + float(cfg.get("demand_supply_only_damping", 0.4)) * (score - 0.5)
+        label = "mittel" if score >= th["mittel"] else "niedrig"
+        note = "Nachfrage ohne Verkaufsdaten nur geschätzt (höchstens 'mittel')"
+        if note not in warnings:
+            warnings.append(note)
+    else:
+        label = "hoch" if score >= th["hoch"] else ("mittel" if score >= th["mittel"] else "niedrig")
     note = "Verweildauer willhaben grob (Auflösung 1–2 Wochen, gelöschte Anzeigen zählen als verkauft)"
     if median_days is not None and note not in warnings:
         warnings.append(note)
     return Demand(score=round(score, 3), label=label,
                   sell_through_90d=None if sell_through is None else round(sell_through, 3),
                   median_days_to_sell=None if median_days is None else round(median_days, 1),
-                  active_listings=len(active), sold_90d=len(sold))
+                  active_listings=len(active), sold_90d=len(sold), basis=basis)
