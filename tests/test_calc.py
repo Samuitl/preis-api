@@ -168,6 +168,11 @@ def test_units_are_not_model_numbers():
     ("iPhone 13 64GB", False),                       # anderer Speicher
     ("Samsung Galaxy S26 FE 128GB", False),
     ("SanDisk 128GB microSDXC Karte", False),
+    ("APPLE IPHONE 13 Pro.Batterie 100% . Neuwertig. 128GB", False),   # "Pro" hinter einem Punkt
+    ("Apple iPhone 14Pro / 128 GB", False),
+    ("NEU Apple AirTag für iPhone 13 14 15 16", False),                # Zubehör "für …"
+    ("Spigen Schutzglas für Apple iPhone 13 128GB", False),
+    ("Apple iPhone 13 128GB - Frei für alle Netze", True),             # "für" erst nach der Kennung
 ])
 def test_similarity_iphone(title, ok):
     assert (similarity("apple iphone 13 128gb", title) >= 0.7) is ok
@@ -189,6 +194,20 @@ def test_condition_from_text(text, cond):
     assert condition_from_text(text) == cond
 
 
+def test_has_excluded_accepts_accessories_as_extras():
+    assert has_excluded("Apple iPhone 13 Silikon Case - Midnight", ["case"]) == "case"
+    assert has_excluded("Apple iPhone 13 Pro Max (128 GB) mit der Hülle", ["hülle"]) is None
+    assert has_excluded("iPhone 13 - Top Zustand inkl. Panzerglas & Ladekabel", ["ladekabel"]) is None
+    assert has_excluded("iPhone 13 mini - Top-Zustand, neue Folie", ["folie"]) is None
+
+
 def test_has_excluded_ignores_words_of_lot():
     assert has_excluded("Hülle für iPhone 13", ["hülle"]) == "hülle"
     assert has_excluded("Hülle für iPhone 13", ["hülle"], lot_text="iPhone 13 mit Hülle") is None
+
+
+def test_demand_without_sold_history(cfg):
+    w = []
+    d = compute_demand([comp(100) for _ in range(20)], cfg, w, sold_history=False)
+    assert d.sell_through_90d is None and d.label is not None
+    assert any("noch keine Verkaufsdaten" in x for x in w)
