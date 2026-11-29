@@ -255,6 +255,18 @@ def test_similarity_makita(title, ok):
     ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF 50mm f1.8 STM", True),
     ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF 50mm 1.4 USM", False),
     ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF-S 18-55mm STM", False),
+    # Runde 2 mit echten Daten (29.11.)
+    ("Fujifilm X-T3 Body", "Fujifilm Batteriegriff VG-XT3", False),            # Zubehör-Modellnummer
+    ("Fujifilm X-T3 Body", "LB-XT3 vertikale Schnellwechselplatte", False),
+    ("Fujifilm X-T3 Body", "Fujifilm X-T3 Set inkl Objektiven & Zubehör", False),
+    ("Fujifilm X-T3 Body", "SEHR GUTER ZUSTAND | FUJIFILM XT-3 |", True),
+    ("Canon EOS 80D Gehäuse", "CANON EOS 80D mit 5 Objektiven und Tasche", False),
+    ("Canon EOS 80D Gehäuse", "Canon eos 80D Set", False),
+    ("Canon EOS 80D Gehäuse", "Canon EOS 80D - Komplettpaket", False),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony Alpha 6000 (a6000) mit 2 Objektiven, Fotobuch und Tasche", False),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony Alpha 6000 Kit mit 16-50mm und 55-210mm Objektiv", False),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony Alpha 6000 + 16-50 mm OSS - nur 2.000 Auslösungen", True),
+    ("Canon EF 50mm f/1.8 STM Objektiv", "Canon STM Objektive: EF 50mm f/1.8 & EF-S 24mm", False),
 ])
 def test_similarity_cameras(lot, title, ok):
     assert (similarity(build_query(lot), title) >= 0.7) is ok
@@ -266,3 +278,17 @@ def test_search_terms_cameras():
     assert search_terms(build_query("Sony Alpha 6000 mit 16-50mm Objektiv")) == ([], ["sony", "alpha", "6000"])
     assert search_terms(build_query("Canon EF 50mm f/1.8 STM Objektiv")) == ([], ["canon", "ef", "stm"])
     assert search_terms(build_query("Makita DHR243 Akku-Bohrhammer")) == (["dhr243"], [])
+
+
+@pytest.mark.parametrize("title,part", [
+    ("Batteriegriff Canon EOS 70D/80D", "griff"),
+    ("Fujifilm X-T3 Das Handbuch zur Kamera", "handbuch"),
+    ("Camera Cage Fujifilm XT-3 Small Rig", "cage"),
+    ("Gegenlichtblende ET-63 für CANON EF-S 55-250mm", "blende"),
+    ("Canon EF 50mm f/1.8 STM - Top Zustand - inkl. Streulichtblende", None),   # Beigabe
+    ("Sony Alpha 6000 (a6000) mit 2 Objektiven, Fotobuch und Tasche", None),
+    ("Fujifilm X-T3 Body", None),
+])
+def test_accessory_parts(title, part):
+    from preis_api.text import has_accessory_part
+    assert has_accessory_part(title) == part

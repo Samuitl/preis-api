@@ -394,3 +394,50 @@ def test_ping_openai_compatible(cfg):
     c2 = LLMClient(cfg)
     c2.session = c.session
     assert not c2.ping()[0]
+
+
+# ---- Vorfilter im Modus full: nur Eindeutiges vor dem LLM ---------------------- #
+class RecordingSteps(FakeSteps):
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.seen: list[str] = []
+
+    def identify(self, item, evaluation_id=None):
+        return StepA(brand="Apple", model="iPhone 13", variant="128GB", search_queries=["apple iphone 13"],
+                     exclude_words=["tasche", "hülle"], condition="gebraucht", identification_confidence=0.9)
+
+    def judge(self, spec, candidates, evaluation_id=None):
+        self.seen += [c.title for c in candidates]
+        return super().judge(spec, candidates, evaluation_id)
+
+
+def _iphone_db(cfg):
+    conn = sqlite3.connect(cfg["wh_db_path"])
+    rows = [(101, "Apple iPhone 13 128GB Pink, Tasche dabei", 240), (102, "Apple iPhone 13 128GB blau", 250),
+            (103, "Suche Apple iPhone 13", 200), (104, "Panzerglas für Apple iPhone 13", 8),
+            (105, "Apple iPhone 13 128GB schwarz", 230), (106, "Apple iPhone 13 128 GB weiß", 245)]
+    now = datetime.now(timezone.utc).isoformat()
+    for ad_id, title, price in rows:
+        conn.execute("INSERT INTO ads (id, marketplace_id, url, title, price, is_active, first_seen_at, last_seen_at) "
+                     "VALUES (?, 300, 'u', ?, ?, 1, ?, ?)", (ad_id, title, price, now, now))
+    conn.commit()
+
+
+def test_full_light_prefilter_lets_llm_decide(cfg):
+    _iphone_db(cfg)
+    steps = RecordingSteps(cfg)
+    p, _ = pipe(cfg, steps)
+    p.run(EvaluationRequest.model_validate(make_request(title="Apple iPhone 13 128GB")))
+    assert "Apple iPhone 13 128GB Pink, Tasche dabei" in steps.seen      # strenge Regel hätte es verworfen
+    assert "Suche Apple iPhone 13" not in steps.seen                     # Gesuch: eindeutig
+    assert "Panzerglas für Apple iPhone 13" not in steps.seen            # Zubehör "für …": eindeutig
+
+
+def test_full_strict_prefilter(cfg):
+    _iphone_db(cfg)
+    cfg["full_prefilter"] = "strict"
+    steps = RecordingSteps(cfg)
+    p, _ = pipe(cfg, steps)
+    p.run(EvaluationRequest.model_validate(make_request(title="Apple iPhone 13 128GB")))
+    assert "Apple iPhone 13 128GB Pink, Tasche dabei" not in steps.seen
+    assert "Apple iPhone 13 128GB blau" in steps.seen
