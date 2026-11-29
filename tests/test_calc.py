@@ -230,3 +230,39 @@ def test_demand_without_sold_history(cfg):
 ])
 def test_similarity_makita(title, ok):
     assert (similarity(build_query("Makita DHR243 Akku-Bohrhammer"), title) >= 0.7) is ok
+
+
+@pytest.mark.parametrize("lot,title,ok", [
+    ("Canon EOS 80D Gehäuse", "Canon EOS 80D Body", True),
+    ("Canon EOS 80D Gehäuse", "Canon EOS 80D Gehäuse ohne Objektiv", True),
+    ("Canon EOS 80D Gehäuse", "Canon EOS 80D mit 18-135mm Objektiv", False),   # Set statt Gehäuse
+    ("Canon EOS 80D Gehäuse", "Canon EOS 800D Body", False),
+    ("Canon EOS 80D Gehäuse", "Werkzeugrucksack 1680D PROMAT", False),          # Wortgrenzen
+    ("Canon EOS 80D Gehäuse", "Typenschein Mercedes Benz 180 D", False),
+    ("Canon EOS 80D Gehäuse", "Halter Kotflügel Cagiva Elephant 900 80D074833", False),
+    ("Fujifilm X-T3 Body", "Fujifilm XT3 Gehäuse", True),
+    ("Fujifilm X-T3 Body", "Fuji X-T3 silber", True),                           # Markenvariante
+    ("Fujifilm X-T3 Body", "Fujifilm X-T30 Body", False),
+    ("Fujifilm X-T3 Body", "Yamaha XT 350 Kupplungsdeckel", False),
+    ("Fujifilm X-T3 Body", "Sony HT-XT3 Soundbase", False),                     # kurze Nummer ohne Marke
+    ("Fujifilm X-T3 Body", "Fujifilm XT-3 Gehäuse mit Zoom Objektiv Fujinon 50-230 mm", False),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony Alpha 6000 inkl. 16-50 mm Kit", True),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony a6000 + 16-50mm", True),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony Alpha 6400 16-50mm", False),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Sony A6000 Body", False),
+    ("Sony Alpha 6000 mit 16-50mm Objektiv", "Forstmulcher 1650mm Eigenkonstruktion", False),
+    ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF 50mm 1:1.8 STM", True),
+    ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF 50mm f1.8 STM", True),
+    ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF 50mm 1.4 USM", False),
+    ("Canon EF 50mm f/1.8 STM Objektiv", "Canon EF-S 18-55mm STM", False),
+])
+def test_similarity_cameras(lot, title, ok):
+    assert (similarity(build_query(lot), title) >= 0.7) is ok
+
+
+def test_search_terms_cameras():
+    from preis_api.text import search_terms
+    assert search_terms(build_query("Canon EOS 80D Gehäuse")) == (["80d"], ["canon"])
+    assert search_terms(build_query("Sony Alpha 6000 mit 16-50mm Objektiv")) == ([], ["sony", "alpha", "6000"])
+    assert search_terms(build_query("Canon EF 50mm f/1.8 STM Objektiv")) == ([], ["canon", "ef", "stm"])
+    assert search_terms(build_query("Makita DHR243 Akku-Bohrhammer")) == (["dhr243"], [])
