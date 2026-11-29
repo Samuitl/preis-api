@@ -49,6 +49,9 @@ _WITH_WORDS = {"mit", "inkl", "inklusive", "incl", "samt", "plus", "und", "neue"
 
 def normalize(text: Optional[str]) -> str:
     text = unicodedata.normalize("NFKC", text or "").lower()
+    text = re.sub(r"(?<![0-9a-zäöüß])f\s*/\s*(?=\d)", "f", text)                 # "f/1.8" -> "f1.8"
+    text = re.sub(r"(?<![0-9.,])1\s*:\s*(\d+(?:[.,]\d+)?)", r"f\1", text)          # "1:1.8" -> "f1.8"
+    text = re.sub(r"(?<![0-9])(\d+)\s*-\s*(\d+)\s*mm\b", r"\1-\2mm", text)       # "16 - 50 mm" -> "16-50mm"
     text = _JOIN_UNIT.sub(r"\1\2", text)                 # "128 GB" -> "128gb", "18 V" -> "18v"
     return " ".join(text.split())
 
@@ -65,10 +68,39 @@ def tokens(text: Optional[str]) -> list[str]:
     return out
 
 
+_RANGE_RE = re.compile(r"^(\d+-\d+)(mm)$")           # Brennweitenbereich "16-50mm"
+_APERTURE_RE = re.compile(r"^f(\d+(?:[.,]\d+)?)$")    # Blende "f1.8"
+
+
 def unit_of(tok: str) -> Optional[tuple[str, str]]:
-    """'128gb' -> ('128', 'gb'); sonst None."""
+    """'128gb' -> ('128', 'gb'), '16-50mm' -> ('16-50', 'mm-zoom'), 'f1.8' -> ('1.8', 'blende'); sonst None."""
     m = _UNIT_RE.match(tok)
-    return (m.group(1).replace(",", "."), m.group(2)) if m else None
+    if m:
+        return m.group(1).replace(",", "."), m.group(2)
+    m = _RANGE_RE.match(tok)
+    if m:
+        return m.group(1), "mm-zoom"
+    m = _APERTURE_RE.match(tok)
+    if m:
+        return m.group(1).replace(",", "."), "blende"
+    return None
+
+
+_UNIT_FAMILY = {"mm-zoom": "mm"}
+
+
+def model_pattern(tok: str) -> str:
+    """Regex für eine Modellnummer in einem Titel, mit Wortgrenzen und optionalen Trennzeichen:
+    'dhr243' -> findet "DHR243", "DHR 243", "DHR-243", "DHR243Z" (Buchstaben-Zusatz nach Ziffern erlaubt),
+    aber nicht "DHR2430". '80d' -> "80D", "80 D", nicht "1680D" oder "80D074833".
+    'x-t3' -> "X-T3", "XT3", "XT-3", nicht "X-T30". Kurze Buchstabengruppen dürfen getrennt sein (x-t)."""
+    parts = re.findall(r"[a-zäöüß]+|\d+", compact(tok.lower()))
+    pieces = []
+    for p in parts:
+        pieces.append(r"[-. ]?".join(re.escape(c) for c in p) if p.isalpha() and len(p) <= 2 else re.escape(p))
+    body = r"[-. ]?".join(pieces)
+    tail = r"(?![0-9])" if parts and parts[-1].isdigit() else r"(?![0-9a-zäöüß])"
+    return r"(?<![0-9a-zäöüß])" + body + tail
 
 
 def is_model_token(tok: str) -> bool:
@@ -115,11 +147,31 @@ def content_tokens(text: Optional[str]) -> list[str]:
     return out
 
 
-def search_terms(query: str) -> tuple[list[str], list[str]]:
-    """Für die Datenbank-Suche: (Modellnummern, übrige Wörter inkl. kurzer Zahlen). Maßangaben fallen weg –
-    sie werden nur bei der Bewertung der Treffer berücksichtigt."""
+# Wörter, die nur die Gattung oder den Umfang beschreiben: in der Datenbank-Suche nicht verlangt,
+# bei der Bewertung nur halb gezählt ("Objektiv", "Kamera") bzw. gesondert ausgewertet ("Gehäuse", "Body")
+# gleiche Marke, andere Schreibweise (Suche und Bewertung behandeln sie gleich)
+BRAND_ALIASES = {"fujifilm": ["fuji"], "fuji": ["fujifilm"], "volkswagen": ["vw"], "vw": ["volkswagen"],
+                 "hewlett": ["hp"], "panasonic": ["lumix"], "lumix": ["panasonic"], "dewalt": ["de walt"],
+                 "mercedes": ["mercedes-benz", "benz"], "playstation": ["ps"], "nintendo": ["switch"]}
+GENERIC_WORDS = {"objektiv", "kamera", "camera", "digitalkamera", "systemkamera", "spiegelreflexkamera",
+                 "spiegelreflex", "dslr", "dslm", "handy", "smartphone", "gerät", "maschine", "set", "kit"}
+BODY_WORDS = {"gehäuse", "gehaeuse", "body", "nur gehäuse"}
+_LENS_RE = re.compile(r"\d+-\d+mm|(?<![a-zäöüß])(objektiv|objektive|kit|zoomobjektiv)(?![a-zäöüß])|\d+mm")
+
+
+def search_terms(query: str, max_words: int = 3) -> tuple[list[str], list[str]]:
+    """Für die Datenbank-Suche: (Modellnummern, höchstens max_words weitere Wörter in Titelreihenfolge).
+    Nicht verlangt werden: Maßangaben, Dezimalzahlen, Gattungs- und Umfangswörter – sie zählen nur bei der
+    Bewertung der Treffer. Kurze Modellnummern (≤ 4 Zeichen, z. B. "80d", "xt3") sind mehrdeutig, dann wird
+    zusätzlich das erste Wort (meist die Marke) verlangt."""
     toks = [t for t in content_tokens(query) if not unit_of(t)]
-    return [t for t in toks if is_model_token(t)], [t for t in toks if not is_model_token(t)]
+    models = [t for t in toks if is_model_token(t)]
+    words = [t for t in toks if not is_model_token(t) and "." not in t and "," not in t
+             and t not in GENERIC_WORDS and t not in BODY_WORDS]
+    if models:
+        short = all(len(compact(m)) <= 4 for m in models)
+        return models, (words[:1] if short and words and words[0].isalpha() else [])
+    return models, words[:max_words]
 
 
 def build_query(title: str, max_terms: int = 6) -> str:
@@ -154,7 +206,14 @@ def similarity(query: str, title: str) -> float:
     t_compact = compact(tt)
     t_list = tokens(tt)
     t_tokens = set(t_list)
-    t_units = {u: n for u, n in ((x[1], x[0]) for x in map(unit_of, t_list) if x)}
+    t_units: dict[str, str] = {}
+    for x in map(unit_of, t_list):
+        if x:
+            t_units.setdefault(_UNIT_FAMILY.get(x[1], x[1]), x[0])
+    if "blende" not in t_units:                           # "Canon 50mm 1.4 USM": nackte Zahl = Blende
+        bare = next((t for t in t_list if re.fullmatch(r"[0-9][.,][0-9]", t)), None)
+        if bare:
+            t_units["blende"] = bare.replace(",", ".")
     score = total = 0.0
     cap = 1.0
     for tok in q:
@@ -163,17 +222,24 @@ def similarity(query: str, title: str) -> float:
             total += 1.0
             if tok in t_tokens:
                 score += 1.0
-            elif u[1] in t_units:                         # gleiche Einheit, anderer Wert
+            elif _UNIT_FAMILY.get(u[1], u[1]) in t_units:  # gleiche Einheit, anderer Wert (50mm vs 18-55mm)
                 cap = min(cap, 0.4)
             else:
                 score += 0.5
             continue
         if is_model_token(tok):
             total += 2.0
-            if tok in t_tokens or compact(tok) in t_compact:
+            if re.search(model_pattern(tok), tt):
                 score += 2.0
             else:
                 cap = min(cap, 0.3)
+            continue
+        if tok in BODY_WORDS:
+            continue                                      # wird unten als Gehäuse/Set-Regel ausgewertet
+        if tok in GENERIC_WORDS:
+            total += 0.5
+            if tok in t_tokens or (len(tok) >= 5 and any(x.startswith(tok[:5]) for x in t_tokens)):
+                score += 0.5
             continue
         if is_number_token(tok):
             total += 2.0
@@ -183,14 +249,33 @@ def similarity(query: str, title: str) -> float:
                 cap = min(cap, 0.3)
             continue
         total += 1.0
-        if tok in t_tokens:
+        if tok in t_tokens or any(a in t_tokens for a in BRAND_ALIASES.get(tok, [])):
             score += 1.0
         elif len(tok) >= 5 and any(x.startswith(tok[:5]) for x in t_tokens):
             score += 0.7                                  # Stammform: "bohrhammer" ~ "bohrhammers"
-    # Eindeutige Modellnummer gefunden: fehlende allgemeine Wörter (Marke, "Akku", "Bohrhammer") zählen kaum noch
+    if total == 0:
+        return 0.0
+    # Eindeutige Modellnummer gefunden: fehlende allgemeine Wörter (Marke, "Akku", "Bohrhammer") zählen kaum noch.
+    # Kurze Modellnummern ("80d", "xt3") sind mehrdeutig – dann muss zusätzlich das erste Wort (Marke) passen.
     models = [t for t in q if is_model_token(t)]
-    if models and cap == 1.0 and all(m in t_tokens or compact(m) in t_compact for m in models):
-        score = max(score, 0.85 * total)
+    first_word = next((t for t in q if t.isalpha() and t not in GENERIC_WORDS and t not in BODY_WORDS), None)
+    long_model = any(len(compact(m)) >= 5 for m in models)
+    brand_ok = first_word is not None and (first_word in t_tokens
+                                           or any(a in t_tokens for a in BRAND_ALIASES.get(first_word, [])))
+    if models and cap == 1.0 and all(re.search(model_pattern(m), tt) for m in models):
+        if long_model or brand_ok:
+            score = max(score, 0.85 * total)
+        elif first_word is not None and not brand_ok:
+            cap = min(cap, 0.5)                           # "80D" ohne "Canon": wahrscheinlich etwas anderes
+    # Gehäuse oder Set: "Gehäuse/Body" gesucht, Treffer mit Objektiv -> anderer Umfang (und umgekehrt)
+    tt_lens = re.sub(r"ohne\s+\S+", " ", tt)
+    q_body = any(t in BODY_WORDS for t in q)
+    q_lens = any((unit_of(t) or ("", ""))[1] == "mm-zoom" for t in q)
+    t_lens = bool(_LENS_RE.search(tt_lens)) and not any(b in tt for b in ("gehäuse", "body")) \
+        or bool(re.search(r"\d+-\d+mm|(?<![a-zäöüß])kit(?![a-zäöüß])", tt_lens))
+    t_body = any(b in t_tokens for b in ("gehäuse", "gehaeuse", "body")) or "nur gehäuse" in tt
+    if (q_body and t_lens) or (q_lens and t_body and not t_lens):
+        cap = min(cap, 0.6)
     q_var = {t for t in q if t in VARIANT_WORDS}
     t_var = set(_VARIANT_RE.findall(_NOT_VARIANT_RE.sub(" ", tt)))
     factor = 0.6 ** len(q_var ^ t_var)
