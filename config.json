@@ -12,6 +12,7 @@
   "retry_enabled": true,
   "retry_min_minutes_to_deadline": 15,
   "max_candidates_per_source": 90,
+  "full_prefilter": "light",
 
   "wh_inactive_max_days": 120,
   "wh_enqueue_details": true,
