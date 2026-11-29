@@ -19,15 +19,14 @@ from typing import Any, Optional
 
 from ..models import CONDITIONS, Comparable, SearchFilters
 from ..store import connect_pg, jload, ts, utcnow
-from ..text import compact, normalize, search_terms
+from ..text import BRAND_ALIASES, model_pattern, normalize, search_terms
 
 log = logging.getLogger("preis.willhaben")
 
 
 def model_regex(tok: str) -> str:
-    """'dhr243' -> 'dhr[-. ]?243' (Buchstaben- und Zifferngruppen mit optionalem Trennzeichen)."""
-    parts = re.findall(r"[a-zäöüß]+|\d+", compact(tok.lower()))
-    return r"[-. ]?".join(re.escape(p) for p in parts)
+    """Regex für die Modellnummer in der Datenbank-Suche (gleiche Regeln wie bei der Bewertung)."""
+    return model_pattern(tok)
 
 
 def find_field(data: Any, field: str) -> Optional[str]:
@@ -159,17 +158,28 @@ class WillhabenSource:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=int(self.cfg["wh_inactive_max_days"]))).isoformat()
         where: list[str] = []
         params: dict[str, Any] = {"cutoff": cutoff}
-        if models:
-            for i, m in enumerate(models):
-                where.append(f"lower(a.title) {'~' if self.pg else 'REGEXP'} :m{i}")
-                params[f"m{i}"] = model_regex(m)
+        for i, m in enumerate(models):
+            where.append(f"lower(a.title) {'~' if self.pg else 'REGEXP'} :m{i}")
+            params[f"m{i}"] = model_regex(m)
+        if not words:
+            pass
         elif self.pg:
-            where.append("to_tsvector('german', coalesce(a.title, '')) @@ websearch_to_tsquery('german', :q)")
-            params["q"] = " ".join(words)
+            # jedes Wort muss vorkommen (je Wort eine Bedingung, Postgres kombiniert die Index-Treffer);
+            # Markennamen-Varianten als "oder": plainto_tsquery('fujifilm') || plainto_tsquery('fuji')
+            fts = "to_tsvector('german', coalesce(a.title, ''))"
+            for i, t in enumerate(words):
+                alts = [t] + BRAND_ALIASES.get(t, [])
+                q_or = " || ".join(f"plainto_tsquery('german', :w{i}_{j})" for j in range(len(alts)))
+                where.append(f"{fts} @@ ({q_or})")
+                params.update({f"w{i}_{j}": a for j, a in enumerate(alts)})
         else:
             for i, t in enumerate(words):
-                where.append(f"(' ' || lower(a.title) || ' ') LIKE :w{i}")
-                params[f"w{i}"] = f"%{t}%" if not t.isdigit() else f"% {t} %"
+                alts = [t] + BRAND_ALIASES.get(t, [])
+                ors = []
+                for j, a in enumerate(alts):
+                    ors.append(f"(' ' || lower(a.title) || ' ') LIKE :w{i}_{j}")
+                    params[f"w{i}_{j}"] = f"%{a}%" if not a.isdigit() else f"% {a} %"
+                where.append("(" + " OR ".join(ors) + ")")
         where.append("a.price > 0")
         if f.marketplace_ids:
             if self.pg:
