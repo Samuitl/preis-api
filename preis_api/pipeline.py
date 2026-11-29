@@ -21,7 +21,7 @@ from .models import (Comparable, Component, ComponentResult, Demand, EvaluationR
 from .pricing import PriceOutcome, combine_components, compute_price, source_stats
 from .sources import Source
 from .store import Store, ts
-from .text import ACCESSORY_WORDS, build_query, condition_from_text, content_tokens, has_excluded, identity_key, \
+from .text import ACCESSORY_WORDS, build_query, hard_exclusion, has_accessory_part, condition_from_text, content_tokens, has_excluded, identity_key, \
     is_model_token, similarity
 from .llm import PROMPT_VERSION
 
@@ -74,7 +74,7 @@ class Pipeline:
         for c in comps:
             c.relevance = round(similarity(query, c.title), 2)
             c.condition = c.condition if c.condition != "unbekannt" else condition_from_text(c.title)
-            bad = has_excluded(c.title, ACCESSORY_WORDS, lot_text)
+            bad = has_excluded(c.title, ACCESSORY_WORDS, lot_text) or has_accessory_part(c.title, lot_text)
             if bad:
                 c.exclude_reason = f"Ausschlusswort '{bad}'"
         min_rel = float(cfg["min_relevance_quick"])
@@ -196,7 +196,7 @@ class Pipeline:
         cfg = self.cfg
         warnings: list[str] = []
         comps = self._collect(queries, req.item.category_path, req.options.sources, req.options.max_data_age_hours)
-        self._prefilter(comps, exclude_words, lot_text)
+        self._prefilter(comps, exclude_words, lot_text, spec)
         self._judge(spec, comps, evaluation_id, warnings)
         outcome = compute_price(comps, cfg, spec.condition, req.item.category_path, None, qty)
         retry_used = False
@@ -227,7 +227,7 @@ class Pipeline:
                         c.query = nq.query
                         c.broader_match = nq.kind in ("family", "successor")
                         added.append(c)
-                self._prefilter(added, exclude_words, lot_text)
+                self._prefilter(added, exclude_words, lot_text, spec)
                 self._judge(spec, added, evaluation_id, warnings)
                 comps += added
                 outcome = compute_price(comps, cfg, spec.condition, req.item.category_path, None, qty)
@@ -243,12 +243,29 @@ class Pipeline:
         self.captured.append(comps)
         return ProductEval(spec, comps, outcome, retry_used, warnings)
 
-    def _prefilter(self, comps: list[Comparable], exclude_words: list[str], lot_text: str) -> None:
+    def _prefilter(self, comps: list[Comparable], exclude_words: list[str], lot_text: str,
+                   spec: Optional[ProductSpec] = None) -> None:
+        """Vorfilter vor Schritt B.
+        full_prefilter = "light" (Standard): nur Eindeutiges raus (Gesuche, Zubehör "für …", Treffer mit fast keiner
+        Wortübereinstimmung). Varianten, Umfang und Zubehör-Wörter prüft das LLM – eine zu strenge Regel kann so
+        keine echte Anzeige wegwerfen, bevor das LLM sie sieht. Die Kandidaten werden nach Ähnlichkeit sortiert.
+        full_prefilter = "strict": zusätzlich die Ausschlusswörter aus Schritt A und die Zubehör-Wortteile."""
+        ref = (" ".join(x for x in (spec.brand, spec.model, spec.variant) if x) or spec.name or "") if spec else ""
+        strict = self.cfg.get("full_prefilter", "light") == "strict"
+        floor = float(self.cfg.get("full_prefilter_min_similarity", 0.15))
         for c in comps:
-            bad = has_excluded(c.title, exclude_words, lot_text)
+            sim = similarity(ref, c.title) if ref else 1.0
+            c.weight = sim                                     # nur zum Sortieren, wird in compute_price neu gesetzt
+            bad = hard_exclusion(ref, c.title, lot_text) if ref else None
+            if not bad and ref and sim < floor:
+                bad = "kaum Übereinstimmung mit dem Produkt"
+            if not bad and strict:
+                w = has_excluded(c.title, exclude_words, lot_text) or has_accessory_part(c.title, lot_text)
+                bad = f"Ausschlusswort '{w}'" if w else None
             if bad:
-                c.exclude_reason = f"Ausschlusswort '{bad}'"
+                c.exclude_reason = bad
                 c.relevance = 0.0
+        comps.sort(key=lambda c: (c.exclude_reason is not None, -c.weight))
 
     def _judge(self, spec: ProductSpec, comps: list[Comparable], evaluation_id: Optional[str],
                warnings: list[str]) -> None:

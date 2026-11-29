@@ -80,6 +80,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "max_candidates_per_query": 60,
     "max_data_age_hours": 24,
     "max_bundle_components": 4,
+    "full_prefilter": "light",         # light = vor dem LLM nur Eindeutiges raus; strict = alle Regeln wie bei quick
+    "full_prefilter_min_similarity": 0.15,   # darunter (fast keine Wortübereinstimmung) bekommt das LLM den Treffer nicht
     "quick_confidence_cap": 0.5,
     "condition_factors": {"neu": 1.0, "wie_neu": 0.9, "gebraucht_gut": 0.8, "gebraucht": 0.7,
                           "defekt": 0.3, "unbekannt": 0.75},

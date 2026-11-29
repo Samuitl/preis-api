@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from .config import llm_headers
 from .models import CONDITIONS, Comparable, Condition
 from .text import build_query, condition_from_text, content_tokens, is_model_token, query_variants, similarity, \
-    unit_of, ACCESSORY_WORDS
+    unit_of, has_accessory_part, has_excluded, ACCESSORY_WORDS
 
 log = logging.getLogger("preis.llm")
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
@@ -406,8 +406,12 @@ class FakeSteps:
         items = []
         for c in candidates:
             rel = round(similarity(ref, c.title), 2)
+            reason = None if rel >= 0.6 else "anderes Produkt"
+            acc = has_excluded(c.title, ACCESSORY_WORDS, ref) or has_accessory_part(c.title, ref)
+            if acc:
+                rel, reason = 0.0, f"nur Zubehör ('{acc}')"
             items.append(Judgement(id=c.ref_id, relevance=rel, condition=condition_from_text(c.title),
-                                   exclude_reason=None if rel >= 0.6 else "anderes Produkt"))
+                                   exclude_reason=reason))
         return StepB(items=items)
 
     def explain(self, facts, evaluation_id=None) -> StepC:

@@ -100,7 +100,7 @@ def model_pattern(tok: str) -> str:
         pieces.append(r"[-. ]?".join(re.escape(c) for c in p) if p.isalpha() and len(p) <= 2 else re.escape(p))
     body = r"[-. ]?".join(pieces)
     tail = r"(?![0-9])" if parts and parts[-1].isdigit() else r"(?![0-9a-zäöüß])"
-    return r"(?<![0-9a-zäöüß])" + body + tail
+    return r"(?<![0-9a-zäöüß])(?<![0-9a-zäöüß]-)" + body + tail
 
 
 def is_model_token(tok: str) -> bool:
@@ -156,7 +156,9 @@ BRAND_ALIASES = {"fujifilm": ["fuji"], "fuji": ["fujifilm"], "volkswagen": ["vw"
 GENERIC_WORDS = {"objektiv", "kamera", "camera", "digitalkamera", "systemkamera", "spiegelreflexkamera",
                  "spiegelreflex", "dslr", "dslm", "handy", "smartphone", "gerät", "maschine", "set", "kit"}
 BODY_WORDS = {"gehäuse", "gehaeuse", "body", "nur gehäuse"}
-_LENS_RE = re.compile(r"\d+-\d+mm|(?<![a-zäöüß])(objektiv|objektive|kit|zoomobjektiv)(?![a-zäöüß])|\d+mm")
+_LENS_RE = re.compile(r"\d+-\d+mm|(?<![a-zäöüß])(objektiv\w*|kit|set|komplettset|komplettpaket|zoomobjektiv)"
+                      r"(?![a-zäöüß])|\d+mm")
+_MULTI_LENS_RE = re.compile(r"(?<![a-zäöüß0-9])(\d+|zwei|drei|vier|fünf|mehrere)\s*x?\s*objektiv\w*")
 
 
 def search_terms(query: str, max_words: int = 3) -> tuple[list[str], list[str]]:
@@ -276,17 +278,45 @@ def similarity(query: str, title: str) -> float:
     t_body = any(b in t_tokens for b in ("gehäuse", "gehaeuse", "body")) or "nur gehäuse" in tt
     if (q_body and t_lens) or (q_lens and t_body and not t_lens):
         cap = min(cap, 0.6)
+    # mehrere Objektive im Treffer ("mit 2 Objektiven", "50mm & 24mm"), gesucht ist höchstens eins
+    lens_specs = {x for x in re.findall(r"\d+(?:-\d+)?mm", tt)}
+    q_specs = {t for t in q if (unit_of(t) or ("", ""))[1] in ("mm", "mm-zoom")}
+    multi = bool(_MULTI_LENS_RE.search(tt)) or len(lens_specs - q_specs) >= 1 and len(lens_specs) >= 2
+    if multi and len(q_specs) <= 1:
+        cap = min(cap, 0.6)
     q_var = {t for t in q if t in VARIANT_WORDS}
     t_var = set(_VARIANT_RE.findall(_NOT_VARIANT_RE.sub(" ", tt)))
     factor = 0.6 ** len(q_var ^ t_var)
-    # Zubehör "für iPhone 13": steht vor der Produktkennung ein "für/passend/kompatibel", ist es kein Gerät
+    if is_for_accessory(query, title):
+        cap = min(cap, 0.3)
+    return round(min(cap, score / total * factor), 3)
+
+
+def is_for_accessory(query: str, title: str) -> bool:
+    """Zubehör "für iPhone 13": steht vor der Produktkennung ein "für/passend/kompatibel", ist es kein Gerät."""
+    q = content_tokens(query)
+    tt = normalize(title)
     key = next((t for t in q if is_model_token(t) or is_number_token(t)), None) or next(
         (t for t in q if not unit_of(t)), None)
-    if key:
-        m = re.search(rf"(?<![0-9a-zäöüß]){re.escape(key)}", tt) or re.search(re.escape(compact(key)), t_compact)
-        if m and _FOR_RE.search(tt[: m.start()]):
-            cap = min(cap, 0.3)
-    return round(min(cap, score / total * factor), 3)
+    if not key:
+        return False
+    m = re.search(rf"(?<![0-9a-zäöüß]){re.escape(key)}", tt) or re.search(re.escape(compact(key)), compact(tt))
+    return bool(m and _FOR_RE.search(tt[: m.start()]))
+
+
+_WANTED_RE = re.compile(r"(?<![a-zäöüß])(suche|gesucht|kaufe|tausche|ankauf)(?![a-zäöüß])")
+
+
+def hard_exclusion(query: str, title: str, lot_text: str = "") -> Optional[str]:
+    """Nur eindeutige Fälle (für den Vorfilter im Modus full, vor dem LLM): Gesuche, Tauschangebote und Zubehör
+    "für …". Alles andere – Varianten, Umfang, Zubehör-Wörter – entscheidet das LLM."""
+    t, lot = normalize(title), normalize(lot_text)
+    m = _WANTED_RE.search(t)
+    if m and m.group(1) not in lot:
+        return f"Gesuch/Tausch ('{m.group(1)}')"
+    if is_for_accessory(query, title):
+        return "Zubehör ('für …')"
+    return None
 
 
 def has_excluded(title: str, exclude_words: Iterable[str], lot_text: str = "") -> Optional[str]:
@@ -301,6 +331,25 @@ def has_excluded(title: str, exclude_words: Iterable[str], lot_text: str = "") -
             before = re.findall(r"[0-9a-zäöüß]+|[+&]", t[: m.start()])[-3:]
             if not any(b in _WITH_WORDS for b in before):
                 return w
+    return None
+
+
+# Wortteile, an denen man Zubehör/Literatur auch in Zusammensetzungen erkennt ("Batteriegriff", "Kameratasche")
+ACCESSORY_PARTS = ["griff", "handbuch", "buch", "anleitung", "cage", "schutzglas", "panzerglas", "displayschutz",
+                   "folie", "blende", "wechselplatte", "ladegerät", "ladegeraet", "auslöser", "fernauslöser",
+                   "tasche", "hülle", "huelle", "adapter", "kabel", "stativ", "akkupack", "netzteil", "dummy",
+                   "objektivdeckel", "gehäusedeckel", "bajonettdeckel", "sonnenblende", "filter"]
+
+
+def has_accessory_part(title: str, lot_text: str = "") -> Optional[str]:
+    """Zubehör-Wortteil in einem Wort des Titels (nicht als Beigabe nach "mit/inkl./+", nicht im Lostext)."""
+    t, lot = normalize(title), normalize(lot_text)
+    words = re.findall(r"[0-9a-zäöüß]+|[+&]", t)
+    for i, w in enumerate(words):
+        for part in ACCESSORY_PARTS:
+            if part in w and part not in lot:
+                if not any(b in _WITH_WORDS for b in words[max(0, i - 3):i]):
+                    return part
     return None
 
 
